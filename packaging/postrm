@@ -1,0 +1,6 @@
+#!/bin/sh
+# Everybody's pictures, videos and settings stay.
+set -e
+case "$1" in
+  remove|purge) rm -rf /usr/share/screenshutter ;;
+esac

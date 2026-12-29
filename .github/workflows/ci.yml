@@ -1,0 +1,185 @@
+name: ci
+
+# Pushes to main and beta, and pull requests: unit tests on Linux and Windows, and both installers (.deb and .msi) as
+# artifacts every time. A vX.Y.Z tag on a commit of main also makes a draft release that carries them.
+#
+# Versions: a tag says the version and must match screenshutter/__init__.py. A push to beta reports
+# "<VERSION>-beta.<run number>" inside both installers. VERSION is the next release during the whole beta cycle.
+# The .deb calls that X.Y.Z~beta.N, which Debian sorts before X.Y.Z. The MSI's ProductVersion is numeric,
+# so it is X.Y.Z for the beta too; the MSI replaces the same version (MajorUpgrade AllowSameVersionUpgrades), so the
+# release X.Y.Z still installs over its betas.
+on:
+  push:
+    branches: [main, beta]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Libraries for text, QR codes and the package check
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libtesseract5 libzbar0 lintian
+      - run: python -m pip install --require-hashes --only-binary :all: -r .github/workflows/requirements-ci.txt
+      # GTK and GStreamer tests skip here; the nested GNOME suites run only on a desktop.
+      - name: Unit tests
+        run: python -B -m unittest discover -s tests -t . -v
+      - id: ver
+        name: Version
+        run: bash .github/workflows/version.sh
+      - name: Build the .deb
+        run: SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) packaging/build-deb.sh dist
+      - name: Check the .deb
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          package=${VERSION/-beta./\~beta.}
+          deb=dist/screenshutter_${package}_all.deb
+          dpkg-deb --info "$deb"
+          dpkg-deb --contents "$deb" | tee contents.txt
+          test "$(dpkg-deb -f "$deb" Version)" = "$package"
+          if grep -Ei '\.local|runbooks|review|\.claude|\.opencode|tests/|\.git/|packaging/windows|/windows/' contents.txt; then exit 1; fi
+          lintian --fail-on error --info "$deb"
+          (cd dist && sha256sum "$(basename "$deb")" > "$(basename "$deb").sha256")
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: deb-${{ steps.ver.outputs.version }}
+          path: dist/*
+          retention-days: 30
+
+  # The Windows program is made on Linux from MSYS2's packages: fetch.py checks MSYS2's signature and every SHA-256 in
+  # packages.lock, bundle.py stops on GPL-only parts and builds the launcher in a pinned MinGW container. The windows job
+  # then tests exactly those files with their own Python and makes the MSI with WiX, which needs Windows.
+  windows-bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"  # the bundle's Python: bundle.py compiles its .pyc files with this one
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fonts-ubuntu libglib2.0-bin librsvg2-bin zstd gpgv gnupg binutils
+          python -m pip install --require-hashes --only-binary :all: -r .github/workflows/requirements-ci.txt
+      - name: Version
+        run: bash .github/workflows/version.sh
+      - name: Packages, bundle, the MSI's own files, the unit tests for Windows
+        run: |
+          packaging/windows/build.sh
+          tar -C build/windows -cf windows-bundle.tar bundle/ScreenShutter msi unit
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-bundle
+          path: windows-bundle.tar
+          retention-days: 3
+
+  windows:
+    needs: windows-bundle
+    runs-on: windows-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-bundle
+      - name: Unpack
+        run: |
+          New-Item -ItemType Directory build | Out-Null
+          tar -C build -xf windows-bundle.tar
+      - name: Unit tests, with the bundle's own Python
+        run: |
+          $env:SCREENSHUTTER_RUN = "$PWD\build\unit\unit.py"
+          & build\bundle\ScreenShutter\bin\ScreenShutter.com 2>&1 | Tee-Object unit.txt
+          if ($LASTEXITCODE -ne 0) { throw "unit tests failed ($LASTEXITCODE)" }
+          if (-not (Select-String -Path unit.txt -Pattern '^Ran \d+ tests' -Quiet)) { throw "no tests ran" }
+          Remove-Item Env:SCREENSHUTTER_RUN
+      - id: ver
+        name: Version (the program's own, set by version.sh in the bundle job)
+        run: |
+          $v = (build\bundle\ScreenShutter\bin\ScreenShutter.com --version) -replace '^ScreenShutter ', ''
+          if ($v -notmatch '^\d+\.\d+\.\d+(-beta\.\d+)?$') { throw "version '$v'" }
+          "version=$v" >> $env:GITHUB_OUTPUT
+      - name: WiX 5.0.2
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          wix extension add -g WixToolset.UI.wixext/5.0.2
+      - name: Build the MSI
+        run: build\msi\build-msi.ps1 -Version ${{ steps.ver.outputs.version }} -Bundle build\bundle\ScreenShutter -Extras build\msi -Out dist
+      - name: Check the MSI
+        run: |
+          $msi = Get-Item dist\ScreenShutter-*-x64.msi
+          $i = New-Object -ComObject WindowsInstaller.Installer
+          $db = $i.GetType().InvokeMember('OpenDatabase', 'InvokeMethod', $null, $i, @($msi.FullName, 0))
+          function Get-Prop($name) {
+            $view = $db.GetType().InvokeMember('OpenView', 'InvokeMethod', $null, $db, @("SELECT Value FROM Property WHERE Property='$name'"))
+            $null = $view.GetType().InvokeMember('Execute', 'InvokeMethod', $null, $view, $null)
+            $row = $view.GetType().InvokeMember('Fetch', 'InvokeMethod', $null, $view, $null)
+            if ($null -eq $row) { return '' }  # not in the table (ALLUSERS: a per-user package has none)
+            $row.GetType().InvokeMember('StringData', 'GetProperty', $null, $row, 1)
+          }
+          $want = @{ UpgradeCode = '{71141E52-2472-4668-9DF2-1BCC004DBF5B}'; ProductVersion = ('${{ steps.ver.outputs.version }}' -split '-')[0]
+                     MSIRESTARTMANAGERCONTROL = 'Disable'; REBOOT = 'ReallySuppress'; ALLUSERS = '' }
+          foreach ($k in $want.Keys) { $v = Get-Prop $k; "$k = $v"; if ("$v" -ne $want[$k]) { throw "$k is '$v', not '$($want[$k])'" } }
+          Get-Content "$($msi.FullName).sha256"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: msi-${{ steps.ver.outputs.version }}
+          path: dist/*
+          retention-days: 30
+
+  # Only for a vX.Y.Z tag on a commit of main. The release page is written by hand; the tag only makes a draft to carry
+  # the files. Publishing stays a person's decision.
+  release:
+    needs: [linux, windows]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: The tag is vX.Y.Z, on main, with both installers of that version
+        env:
+          LINUX: ${{ needs.linux.outputs.version }}
+          WINDOWS: ${{ needs.windows.outputs.version }}
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a release tag: $GITHUB_REF_NAME"; exit 1; }
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "$GITHUB_REF_NAME is not on main"; exit 1; }
+          test "v$LINUX" = "$GITHUB_REF_NAME" && test "v$WINDOWS" = "$GITHUB_REF_NAME"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: deb-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: msi-*
+          path: dist
+          merge-multiple: true
+      - name: Draft release with .deb, .msi and their .sha256
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -l dist
+          if gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft > draft.txt 2>/dev/null; then
+            test "$(cat draft.txt)" = true || { echo "$GITHUB_REF_NAME is published already: its files stay as they are"; exit 1; }
+          fi
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" --notes "Draft made by CI to carry the files. Paste the CHANGELOG section here before publishing."
+          gh release upload "$GITHUB_REF_NAME" dist/*.deb dist/*.deb.sha256 dist/*.msi dist/*.msi.sha256 --clobber

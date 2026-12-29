@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ScreenShutter for Windows: one MSI, for the user who runs it, without an administrator. WiX 5.
+
+  Built by build-msi.ps1 from the bundle (packaging/windows/build.sh) and the files of prepare.py:
+    wix build ScreenShutter.wxs -arch x64 -ext WixToolset.UI.wixext -d Version=1.2.0 -d Bundle=<bundle> -d Extras=<msi files>
+
+  The UPGRADE CODE BELOW NEVER CHANGES. Every version of ScreenShutter for Windows carries it; it is how a new MSI finds
+  and replaces the old one. A new one would install a second copy beside the first.
+
+  No "close these programs" question, ever (owner, 2026-12-29). That question comes from Windows Installer when a file it
+  replaces or removes is in use, and lists the programs that use it. Here:
+  * only ScreenShutter's own processes use these files: no shell extension, no service, no file loaded by Explorer or any
+    other program; the tray icon, the messages and the Start menu get copies (icon, picture), not our files;
+  * actions.dll asks ScreenShutter to leave before Windows Installer looks (LeaveForInstall, before InstallValidate),
+    and when it may not leave, the install stops with ScreenShutter's own reason and nothing is changed;
+  * Restart Manager is off (MSIRESTARTMANAGERCONTROL=Disable): the installer never asks a program to close and never
+    closes one. Its older check of files in use stays, and finds nothing, because ScreenShutter has left by then.
+    (DisableShutdown, tested too, opens a Restart Manager session for the same result; Disable needs none.)
+  * a reboot is never asked for (REBOOT=ReallySuppress); no file is in use, so none is left for one.
+  Tested in a VM with Explorer windows, Paint, Edge and a terminal open in the install folder, Defender on, the tray
+  icon showing: install, upgrade (silent and with pages), repair, uninstall. See evidence/msi in the trial folder.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+
+  <?define Name = "ScreenShutter" ?>
+  <?define Id = "local.screenshutter.ScreenShutter" ?>
+
+  <Package Name="$(Name)" Manufacturer="Oluwabori Olaleye" Version="$(Version)"
+           UpgradeCode="71141E52-2472-4668-9DF2-1BCC004DBF5B"
+           Scope="perUser" Compressed="yes" InstallerVersion="500">
+
+    <SummaryInformation Description="$(Name) $(Version)" />
+
+    <!-- The old version goes first, then the new one is installed: files that a version no longer has are gone. The same
+         version again counts as an update too, so running an installer twice repairs instead of refusing. -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes" Schedule="afterInstallInitialize"
+                  DowngradeErrorMessage="A newer version of $(Name) is installed already. To go back to $(Version), uninstall that one first." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable" />
+    <Property Id="REBOOT" Value="ReallySuppress" />
+    <Property Id="ARPPRODUCTICON" Value="ProductIcon" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/borexola/ScreenShutter" />
+    <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="CostFinalize" Sequence="execute" />
+    <Icon Id="ProductIcon" SourceFile="$(Bundle)\bin\ScreenShutter.ico" />
+    <!-- REMOVE_SETTINGS=1: an uninstall removes the settings too (also a box on the installer's Remove page). -->
+    <Property Id="REMOVE_SETTINGS" Secure="yes" />
+
+    <Feature Id="Main" Title="$(Name)" AllowAdvertise="no" AllowAbsent="no">
+      <ComponentGroupRef Id="Program" />
+      <ComponentRef Id="StartMenu" />
+      <ComponentRef Id="Command" />
+    </Feature>
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="$(Name)" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <ComponentGroup Id="Program" Directory="INSTALLFOLDER">
+      <Files Include="$(Bundle)\**" />
+    </ComponentGroup>
+
+    <Component Id="StartMenu" Directory="ProgramMenuFolder" Guid="C9996E17-8CE4-46C4-8E00-BE748945FE44">
+      <!-- The program's ID on the shortcut: its windows and messages belong to this entry. -->
+      <Shortcut Id="StartMenuLink" Name="$(Name)" Description="Screenshots and screen recordings for every monitor"
+                Target="[INSTALLFOLDER]bin\ScreenShutter.exe" WorkingDirectory="INSTALLFOLDER">
+        <ShortcutProperty Key="System.AppUserModel.ID" Value="$(Id)" />
+      </Shortcut>
+      <RegistryValue Root="HKCU" Key="Software\$(Name)" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+
+    <!-- `screenshutter` on the command line: only the folder with screenshutter.cmd, not the one with the DLLs. -->
+    <Component Id="Command" Directory="INSTALLFOLDER" Guid="99B32155-B6E8-42F2-8C19-57330837D94D">
+      <Environment Id="PathEntry" Name="PATH" Value="[INSTALLFOLDER]command" Part="last" Action="set" System="no" Permanent="no" />
+      <RegistryValue Root="HKCU" Key="Software\$(Name)" Name="Command" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+
+    <!-- ===== ScreenShutter's own steps (actions.c) ===== -->
+    <Binary Id="Actions" SourceFile="$(Extras)\actions.dll" />
+    <CustomAction Id="LeaveForInstall" BinaryRef="Actions" DllEntry="LeaveForInstall" Execute="immediate" Return="check" />
+    <CustomAction Id="StartAgain" BinaryRef="Actions" DllEntry="StartAgain" Execute="immediate" Return="ignore" />
+    <CustomAction Id="OpenWindow" BinaryRef="Actions" DllEntry="OpenWindow" Execute="immediate" Return="ignore" />
+    <!-- Only when it really goes, not when an update takes the old version away: Print Screen as it was before, no start
+         at sign-in, and with REMOVE_SETTINGS the settings. The files are still there then. -->
+    <CustomAction Id="GiveBack" BinaryRef="Actions" DllEntry="RunHidden" Execute="deferred" Impersonate="yes" Return="ignore" />
+    <CustomAction Id="Forget" BinaryRef="Actions" DllEntry="RunHidden" Execute="deferred" Impersonate="yes" Return="ignore" />
+    <SetProperty Id="GiveBack" Value="[INSTALLFOLDER]&#9;--removed" Before="GiveBack" Sequence="execute" />
+    <SetProperty Id="Forget" Value="[INSTALLFOLDER]&#9;--forget" Before="Forget" Sequence="execute" />
+
+    <InstallExecuteSequence>
+      <Custom Action="LeaveForInstall" Before="InstallValidate" />
+      <Custom Action="GiveBack" Before="RemoveFiles" Condition='REMOVE~="ALL" AND NOT UPGRADINGPRODUCTCODE' />
+      <Custom Action="Forget" After="GiveBack" Condition='REMOVE~="ALL" AND NOT UPGRADINGPRODUCTCODE AND REMOVE_SETTINGS="1"' />
+      <Custom Action="StartAgain" After="InstallFinalize" Condition='SS_WAS_RUNNING AND NOT REMOVE~="ALL"' />
+    </InstallExecuteSequence>
+
+    <!-- ===== The pages: welcome with the licence, progress, done; on the next run Repair or Remove ===== -->
+    <ui:WixUI Id="WixUI_Minimal" />
+    <WixVariable Id="WixUILicenseRtf" Value="$(Extras)\licence.rtf" />
+    <WixVariable Id="WixUIBannerBmp" Value="$(Extras)\banner.bmp" />
+    <WixVariable Id="WixUIDialogBmp" Value="$(Extras)\dialog.bmp" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Open $(Name)" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <UI>
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="OpenWindow"
+               Condition='WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT REMOVE~="ALL" AND NOT SS_WAS_RUNNING' />
+
+      <!-- Remove asks once more, with the choice about the settings. -->
+      <Dialog Id="RemoveSettingsDlg" Width="370" Height="270" Title="[ProductName] Setup">
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="WixUI_Bmp_Banner" />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="300" Height="15" Transparent="yes" NoPrefix="yes"
+                 Text="{\WixUI_Font_Title}Remove [ProductName]" />
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="300" Height="15" Transparent="yes" NoPrefix="yes"
+                 Text="Your pictures and recordings stay either way." />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+        <Control Id="Text" Type="Text" X="25" Y="60" Width="320" Height="40" NoPrefix="yes"
+                 Text="[ProductName] gives the Print Screen key back as it was and no longer starts when you sign in. Your settings stay, so they are there again if you install it later." />
+        <Control Id="Settings" Type="CheckBox" X="25" Y="108" Width="320" Height="17" Property="REMOVE_SETTINGS" CheckBoxValue="1"
+                 Text="Also remove my &amp;settings" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="&amp;Back">
+          <Publish Event="NewDialog" Value="MaintenanceTypeDlg" />
+        </Control>
+        <Control Id="Remove" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="&amp;Remove">
+          <Publish Event="Remove" Value="All" />
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="Cancel">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+      <Publish Dialog="MaintenanceTypeDlg" Control="RemoveButton" Event="NewDialog" Value="RemoveSettingsDlg" Order="99" />
+    </UI>
+  </Package>
+</Wix>

@@ -1,0 +1,65 @@
+.TH SCREENSHUTTER 1 "December 2026" "ScreenShutter @VERSION@" "User Commands"
+.SH NAME
+screenshutter \- screenshots and recordings on one monitor or several
+.SH SYNOPSIS
+.B screenshutter
+.RI [ command ]
+.SH DESCRIPTION
+Takes an area, a monitor or everything, marks it up, copies the text or a QR code out of it, measures in real pixels, and
+records the screen as a video. Made for GNOME on Wayland. Without a command it opens its window. The program stays in the
+background after the first use.
+.SH COMMANDS
+.TP
+.B shot
+Do what the shortcut key does. Stops a running recording.
+.TP
+.B area
+Pick an area, or click a monitor.
+.TP
+.BR monitor " [\fIN\fR]"
+Take monitor N, or choose one.
+.TP
+.B all
+Take all monitors.
+.TP
+.B text
+Copy the text in an area, or read a QR code.
+.TP
+.B again
+Take the same area as last time.
+.TP
+.B ruler
+Measure something on the screen.
+.TP
+.BR record " [" area " | " "monitor \fIN\fR" " | " all " | " again ]
+Record. Without a word: choose on the screen. When nothing is chosen on the screen, a countdown of at least 3 seconds and a
+message come first.
+.TP
+.BR "record pause" ", " "record stop"
+Pause or go on; stop and save.
+.TP
+.BR key " [" on " | " off ]
+Use Print Screen, or give it back. Without a word: say what it does now.
+.TP
+.B background
+Start without a window. It waits in the top bar.
+.TP
+.B silent\-check
+Try shots without flash and sound here. Prints times and keeps no picture.
+.TP
+.B quit
+End the background program, but not while a marked picture is unsaved.
+.SH OPTIONS
+.TP
+.B \-\-version
+Print the version.
+.TP
+.B \-\-help
+Print a short help.
+.SH FILES
+.TP
+.I ~/.config/screenshutter
+Settings, the last areas, and what the shortcut key did before.
+.TP
+.I ~/Pictures/Screenshots, ~/Videos/Recordings
+Where pictures and videos go, unless something else is set.

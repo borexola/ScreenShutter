@@ -1,0 +1,58 @@
+#!/bin/sh
+# Ends the program for everybody who is signed in, and gives their shortcut key back when it is removed.
+# Nothing that is not saved is thrown away for that: then the package stays as it is.
+set -e
+LIB=/usr/share/screenshutter
+ID=local.screenshutter.ScreenShutter
+
+for_each_person() {  # runs "$1" with USER_NAME, USER_HOME and USER_ID of everybody who is signed in
+  for bus in /run/user/*/bus; do
+    [ -S "$bus" ] || continue
+    USER_ID=$(basename "$(dirname "$bus")")
+    entry=$(getent passwd "$USER_ID") || continue
+    USER_NAME=$(echo "$entry" | cut -d: -f1)
+    USER_HOME=$(echo "$entry" | cut -d: -f6)
+    # Somebody with a copy of their own under ~/.local uses that one, not this.
+    [ -e "$USER_HOME/.local/share/screenshutter/lib" ] && continue
+    "$1"
+  done
+}
+
+as_person() {
+  runuser -u "$USER_NAME" -- env -i HOME="$USER_HOME" USER="$USER_NAME" LOGNAME="$USER_NAME" PATH=/usr/bin:/bin LANG=C.UTF-8 \
+    XDG_RUNTIME_DIR="/run/user/$USER_ID" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$USER_ID/bus" \
+    XDG_CURRENT_DESKTOP=GNOME "$@"
+}
+
+leave() {
+  # Only the program itself knows: a note about a recording also stays behind after the computer lost its power.
+  if as_person timeout 10 gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \
+      --method org.freedesktop.DBus.NameHasOwner "$ID" 2>/dev/null | grep -q true \
+      && as_person timeout 10 gdbus call --session --dest "$ID" --object-path "/$(echo "$ID" | tr . /)" \
+      --method org.gtk.Actions.Describe recording 2>/dev/null | grep -qF "[<true>]"; then
+    echo "$USER_NAME is recording the screen, or the recording is being saved. Stop it first, then try again." >&2
+    exit 1
+  fi
+  if ! as_person timeout 20 /usr/bin/screenshutter quit; then
+    echo "ScreenShutter has something open that is not saved (user $USER_NAME). Save it first, then try again." >&2
+    exit 1
+  fi
+}
+
+give_back() {
+  settings=$USER_HOME/.config/screenshutter
+  if as_person test -f "$settings/key-before.json" -o -f "$settings/key-again-before.json"; then
+    as_person timeout 20 /usr/bin/screenshutter key off || true
+  fi
+  start=$USER_HOME/.config/autostart/local.screenshutter.ScreenShutter.desktop
+  if as_person grep -qsF "/usr/bin/screenshutter" "$start"; then as_person rm -f "$start"; fi
+}
+
+case "$1" in
+  # failed-upgrade: the version before this one refused to end, and dpkg asks the new one whether to go on anyway.
+  remove|upgrade|deconfigure|failed-upgrade)
+    for_each_person leave
+    if [ "$1" = remove ]; then for_each_person give_back; fi
+    if command -v py3clean >/dev/null 2>&1; then py3clean "$LIB" || true; fi
+    ;;
+esac

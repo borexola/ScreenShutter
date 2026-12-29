@@ -1,0 +1,26 @@
+__pycache__/
+*.pyc
+*.local.md
+dist/
+build/
+# Local only, also in a fresh clone (CI, a test machine): agent docs, the push check, reviews, packages, the owner's files
+/AGENTS.md
+/CLAUDE.local.md
+/runbooks.local/
+/BUGS.local/
+/.local/
+/REVIEW*.md
+/review*/
+/.claude/
+/.opencode/
+*.deb
+*.msi
+*.exe
+settings.json
+key-before.json
+key-again-before.json
+areas.json
+capture.json
+recording.json
+share-token
+*.dconf

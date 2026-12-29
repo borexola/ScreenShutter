@@ -1,0 +1,20 @@
+#!/bin/sh
+# Prepares the Python files, so it starts quicker. No key, no setting and no other program is changed.
+set -e
+if [ "$1" = configure ]; then
+  if command -v py3compile >/dev/null 2>&1; then py3compile /usr/share/screenshutter || true; fi
+  for bus in /run/user/*/bus; do  # sessions that are running hear about the new service
+    [ -S "$bus" ] || continue
+    entry=$(getent passwd "$(basename "$(dirname "$bus")")") || continue
+    name=$(echo "$entry" | cut -d: -f1)
+    # Nothing of the administrator's own surroundings goes to a program of somebody else.
+    runuser -u "$name" -- env -i HOME="$(echo "$entry" | cut -d: -f6)" USER="$name" LOGNAME="$name" PATH=/usr/bin:/bin \
+      LANG=C.UTF-8 DBUS_SESSION_BUS_ADDRESS="unix:path=$bus" timeout 5 gdbus call --session \
+      --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \
+      --method org.freedesktop.DBus.ReloadConfig >/dev/null 2>&1 || true
+  done
+  if [ -d /usr/share/screenshotter/screenshotter ]; then
+    echo "Screenshotter, the old name, is still installed. ScreenShutter takes over each person's settings when it first"
+    echo "starts for them. After that remove the old one: sudo apt remove screenshotter"
+  fi
+fi

@@ -1,0 +1,17 @@
+screenshutter (1.3.0) unstable; urgency=medium
+
+  * New name: ScreenShutter. On first start it takes over Screenshotter's
+    settings, Print key and start at sign-in, then removes it.
+  * Checks about once a day whether a newer version is out; it can be turned
+    off in Settings.
+
+screenshutter (1.2.0) unstable; urgency=medium
+
+  * First package for everybody on a computer.
+  * New: copy text and read QR codes, take the same area again, an icon in the
+    top bar, shots without flash and sound, giving a picture to other programs.
+  * A mark that is being drawn is never lost when the picture is saved.
+  * Closed windows and finished recordings give their memory back.
+  * The windows fit narrow and turned monitors, and work with the keyboard.
+  * Copy is one button, with a menu for the text, the file and the path.
+  * Saving a large picture no longer stops the window.
