@@ -240,7 +240,10 @@ class KilledMidMove(Moving):
 class OldProgram(unittest.TestCase):
     def test_asked_in_this_order(self):
         """Recording: wait. Otherwise it is asked to quit; a refused quit means a picture is not saved."""
-        from gi.repository import GLib
+        try:
+            from gi.repository import GLib
+        except (ImportError, ValueError):
+            self.skipTest("GLib is not here")
 
         class Bus:
             def __init__(self, running, recording, refuses):

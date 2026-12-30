@@ -7,14 +7,14 @@ from types import SimpleNamespace
 from unittest import mock
 
 from screenshutter import recents
-from screenshutter.system import BIN
 
 try:
     from gi.repository import Gdk
 
     from screenshutter import window
+    from screenshutter.system import BIN
 except (ImportError, ValueError):
-    window = None
+    window = BIN = None
 
 
 @unittest.skipIf(window is None, "no GTK here")

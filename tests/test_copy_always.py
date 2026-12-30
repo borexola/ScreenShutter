@@ -229,6 +229,8 @@ class WindowsClipboard(unittest.TestCase):
     """The real module with a stand-in for the Windows calls, so it runs on both systems."""
 
     def setUp(self):
+        if app is None:
+            self.skipTest("GLib is not here")  # the module imports it
         user32 = FakeUser32()
         kernel32 = SimpleNamespace(GlobalAlloc=lambda _flags, size: bytearray(size), GlobalLock=lambda memory: memory,
                                    GlobalUnlock=lambda _m: True, GlobalFree=lambda _m: None)
