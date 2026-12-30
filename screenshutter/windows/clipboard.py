@@ -34,6 +34,14 @@ def forms(image: Image.Image) -> list[tuple[int, bytes]]:
     return [(api.user32.RegisterClipboardFormatW("PNG"), pixels.png(image.convert("RGBA"))), (BITMAP, bitmap(image))]
 
 
+def from_texture(texture) -> Image.Image:
+    from gi.repository import Gdk
+    downloader = Gdk.TextureDownloader.new(texture)
+    downloader.set_format(Gdk.MemoryFormat.R8G8B8A8)
+    data, stride = downloader.download_bytes()
+    return Image.frombuffer("RGBA", (texture.get_width(), texture.get_height()), data.get_data(), "raw", "RGBA", stride, 1)
+
+
 def text_forms(text: str) -> list[tuple[int, bytes]]:
     return [(TEXT, (text + "\0").encode("utf-16-le"))]
 
@@ -73,11 +81,25 @@ def put(found, window) -> bool:
 
 class Clipboard:
     def __init__(self, _app):
-        self.newest = 0
+        self.newest = 0  # each copy gets the next number; only the newest one may land
+        self.sequence = None  # Windows' count of clipboard changes right after our last copy
 
-    def put(self, image, done=lambda ok: None):
+    def reserve(self) -> int:
+        """A number for a copy that comes later (Mark up waits for the focus): anything after it is newer."""
         self.newest += 1
-        mine = self.newest
+        return self.newest
+
+    def _put(self, found) -> bool:
+        ok = put(found, api.listener().window)
+        self.sequence = api.user32.GetClipboardSequenceNumber() if ok else None
+        return ok
+
+    def put(self, image, done=lambda ok: None, texture=None, ticket=None):
+        """`texture` is for Linux; here the forms are packed from `image`."""
+        mine = self.reserve() if ticket is None else ticket
+        if mine != self.newest:
+            done(False)  # something newer was copied meanwhile
+            return
 
         def work():  # a picture of several monitors takes a moment to pack
             try:
@@ -88,16 +110,39 @@ class Clipboard:
 
         def finish(found):
             if mine == self.newest:  # or something newer was copied meanwhile
-                done(found is not None and put(found, api.listener().window))
+                done(found is not None and self._put(found))
             else:
-                done(True)
+                done(False)
             return GLib.SOURCE_REMOVE
         threading.Thread(target=work, daemon=True).start()
 
+    def put_texture(self, texture, done=lambda ok: None):
+        """What Mark up, the viewer and the main window copy: a texture, as on Linux."""
+        try:
+            image = from_texture(texture)
+        except (GLib.Error, ValueError, MemoryError):
+            done(False)
+            return
+        self.put(image, done)
+
     def text(self, text: str, done=lambda ok: None):
         self.newest += 1
-        done(put(text_forms(text), api.listener().window))
+        done(self._put(text_forms(text)))
 
     def file(self, path, done=lambda ok: None):
         self.newest += 1
-        done(put(file_forms(path), api.listener().window))
+        done(self._put(file_forms(path)))
+
+    def take_back(self, ticket) -> bool:
+        """Emptied again, only while it is still that copy of ours: Windows counts every change of the clipboard."""
+        if ticket != self.newest or self.sequence is None or api.user32.GetClipboardSequenceNumber() != self.sequence:
+            return False
+        window = api.listener().window
+        if not api.user32.OpenClipboard(window):
+            return False
+        try:
+            api.user32.EmptyClipboard()
+        finally:
+            api.user32.CloseClipboard()
+        self.sequence = None
+        return True

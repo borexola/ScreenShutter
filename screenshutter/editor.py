@@ -184,9 +184,10 @@ class Canvas(Gtk.Widget):
 
 
 class Editor(Adw.ApplicationWindow):
-    """`original`: where the picture is saved already, if it is. `handled`: it was copied or saved before."""
+    """`original`: where the picture is saved already, if it is. `handled`: it was copied or saved before. `copy`: put
+    the plain picture on the clipboard as soon as the window has the focus (Wayland gives it only then)."""
 
-    def __init__(self, app, image, original: Path | None, handled: bool):
+    def __init__(self, app, image, original: Path | None, handled: bool, copy: bool = False):
         super().__init__(application=app, title="Mark up", icon_name=app.get_application_id(), width_request=600, height_request=360)
         self.image, self.original, self.app, self.ties = image, original, app, Ties()
         self.size = image.size
@@ -225,6 +226,47 @@ class Editor(Adw.ApplicationWindow):
         screen = app.settings.default(app.monitors.layout).rect
         self.set_default_size(int(min(screen.width * 0.86, max(1060, width + 2 * MARGIN))),
                               int(min(screen.height * 0.86, max(640, height + 2 * MARGIN + BARS))))
+        self.copy_first = copy
+        self.ticket = app.clipboard.reserve() if copy else None  # a copy after this one (a second shot, Copy text) wins
+        self.copied_as = None  # which copy of the clipboard's is our plain picture, while it may be the newest
+        if copy:
+            self.ties(self, "notify::is-active", lambda *_: self.is_active() and self._copy_first())
+            self.later("copy-first", 1.5, self._copy_first)  # it never got the focus: then the usual way
+
+    def _copy_first(self):
+        """The shot as it was taken. Not `history.keep`: it was not copied like this on purpose, so closing still asks."""
+        if "copy-first" in self.timers:
+            GLib.source_remove(self.timers.pop("copy-first"))
+        if not self.copy_first or self.ties.over:
+            return
+        if self in self.app.hidden:
+            return  # away for a New shot: tried again when it has the focus back, unless something newer was copied
+        self.copy_first = False
+        if self.app.clipboard.newest != self.ticket or self.hides():
+            return  # something newer is on the clipboard, or something is hidden already
+        from .app import trace
+
+        def copied(ok):
+            trace(f"copy first {ok}")
+            if not self.jobs:  # a Copy or Save of its own says more
+                self.say("Copied to the clipboard" if ok else "Not copied to the clipboard", 2)
+        self.app.clipboard.put(self.image, copied, texture=self.texture, ticket=self.ticket)
+        self.copied_as = self.ticket
+
+    def hides(self) -> bool:
+        return any(mark.kind == marks.HIDE for mark in self.history.now.marks)
+
+    def _hidden_now(self):
+        """The plain picture must not stay on the clipboard once something in it is hidden. Undo does not put it back."""
+        if not self.hides():
+            return
+        self.copy_first = False
+        if self.copied_as is not None:
+            taken, self.copied_as = self.app.clipboard.take_back(self.copied_as), None
+            from .app import trace
+            trace(f"taken back {taken}")
+            if taken:
+                self.say("Taken off the clipboard: it showed what you hid", 3)
 
     @property
     def unsaved(self) -> bool:
@@ -504,6 +546,7 @@ class Editor(Adw.ApplicationWindow):
     def after_change(self):
         if self.selected is not None and self.selected >= len(self.history.now.marks):
             self.selected = None
+        self._hidden_now()
         self.redo_picture()
         self.fill_tools()
 
@@ -1096,6 +1139,7 @@ class Editor(Adw.ApplicationWindow):
         return True
 
     def do_copy(self):
+        self.copy_first = False  # this one is newer
         def copied(ok, state):
             if ok:
                 self.history.keep(state)

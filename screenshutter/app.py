@@ -115,16 +115,29 @@ class Clipboard:
 
     def __init__(self, app):
         self.app = app
+        self.newest = 0  # each copy gets the next number; only the newest one may land
+        self.content = None  # what we put there last
 
-    def put(self, image, done=lambda ok: None):
-        self.put_texture(overlay.texture(image.convert("RGBA")), done)
+    def reserve(self) -> int:
+        """A number for a copy that comes later (Mark up waits for the focus): anything after it is newer."""
+        self.newest += 1
+        return self.newest
 
-    def put_texture(self, texture, done=lambda ok: None):
+    def put(self, image, done=lambda ok: None, texture=None, ticket=None):
+        """`texture`: the same picture made already (Mark up has one), so no second copy of it is made."""
+        self.put_texture(texture or overlay.texture(image.convert("RGBA")), done, ticket)
+
+    def put_texture(self, texture, done=lambda ok: None, ticket=None):
         # Said to be a Gdk.Texture: the exact type of the object is one that no other program knows how to ask for.
-        self.give(Gdk.ContentProvider.new_for_value(GObject.Value(Gdk.Texture, texture)), done)
+        self.give(Gdk.ContentProvider.new_for_value(GObject.Value(Gdk.Texture, texture)), done, ticket)
 
-    def give(self, content, done=lambda ok: None):
+    def give(self, content, done=lambda ok: None, ticket=None):
+        mine = self.reserve() if ticket is None else ticket
+        if mine != self.newest:
+            done(False)  # something newer was copied meanwhile
+            return
         if any(window.is_active() for window in self.app.windows()):
+            self.content = content
             Gdk.Display.get_default().get_clipboard().set_content(content)
             done(True)
             return
@@ -136,7 +149,9 @@ class Clipboard:
         def finish(ok):
             if state["open"]:
                 state["open"] = False
+                ok = ok and mine == self.newest
                 if ok:
+                    self.content = content
                     window.get_clipboard().set_content(content)
                 GLib.timeout_add(60, lambda: (ties.cut(), window.destroy(), GLib.SOURCE_REMOVE)[2])
                 done(ok)
@@ -145,6 +160,16 @@ class Clipboard:
         ties(window, "notify::is-active", lambda *_: window.is_active() and finish(True))
         GLib.timeout_add(1500, finish, False)
         window.present()
+
+    def take_back(self, ticket) -> bool:
+        """Off the clipboard again, only while it is still that copy of ours: never another program's, nor a newer one.
+        Emptied, not given up: GNOME keeps what a program leaves behind, and would give the picture out again."""
+        clipboard = Gdk.Display.get_default().get_clipboard()
+        if ticket != self.newest or self.content is None or not clipboard.is_local() or clipboard.get_content() != self.content:
+            return False
+        self.content = Gdk.ContentProvider.new_union([])
+        clipboard.set_content(self.content)
+        return True
 
 
 class App(Adw.Application):
@@ -840,9 +865,10 @@ class App(Adw.Application):
         self._keep(None if after == options.MARK_UP else image, None)
         if after == options.MARK_UP:
             self.window_back()  # first, so that the editor opens in front of it
-            self._editor(image, None, handled=False)
+            # The editor copies it once it has the focus. That is no Copy: closing it still asks about the picture.
+            self._editor(image, None, handled=False, copy=self.settings.copy_always)
             return
-        if after in (options.COPY_SAVE, options.COPY):
+        if self.settings.copies():
             self.clipboard.put(image, lambda ok: self._copied(ok, image, after, note))
         else:
             self._copied(None, image, after, note)
@@ -1015,9 +1041,9 @@ class App(Adw.Application):
             return GLib.SOURCE_REMOVE
         threading.Thread(target=work, daemon=True).start()
 
-    def _editor(self, image, path, handled):
+    def _editor(self, image, path, handled, copy=False):
         from .editor import Editor
-        Editor(self, image, path, handled).present()
+        Editor(self, image, path, handled, copy).present()
         trace("editor")
 
     def save_marked(self, image, original):

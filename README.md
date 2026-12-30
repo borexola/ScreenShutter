@@ -48,7 +48,7 @@ screenshutter
   [Releases](https://github.com/borexola/ScreenShutter/releases), from the first release on.
 
   ```bash
-  sudo apt install ./screenshutter_1.3.0_all.deb
+  sudo apt install ./screenshutter_1.3.1_all.deb
   sudo apt remove screenshutter        # takes it away again
   ```
 
@@ -71,6 +71,7 @@ run `sudo apt remove screenshotter`.
 
 - One frozen screen for everything: area, monitor, all monitors, text, ruler or recording.
 - Marking up with arrows, boxes, text, numbered steps and *Hide*. Change any mark later.
+- Every screenshot is on the clipboard at once, ready to paste, also while you mark it up. *Hide* takes it off again.
 - Copy text and tables from the screen. A QR code opens only when you click it.
 - The same area again, with its own key.
 - Recordings as MP4, with the graphics card when there is one, with or without sound.
@@ -230,7 +231,7 @@ licences, in [THIRD-PARTY.md](THIRD-PARTY.md).
 ## Making the package, and tests
 
 ```bash
-packaging/build-deb.sh                            # dist/screenshutter_1.3.0_all.deb
+packaging/build-deb.sh                            # dist/screenshutter_1.3.1_all.deb
 python3 -B -m unittest discover -s tests -t .     # these need no screen
 ```
 

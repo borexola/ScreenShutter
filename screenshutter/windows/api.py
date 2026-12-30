@@ -73,6 +73,7 @@ for line in (
         (user32, w.BOOL, "OpenClipboard", w.HWND),
         (user32, w.BOOL, "EmptyClipboard"),
         (user32, w.BOOL, "CloseClipboard"),
+        (user32, w.DWORD, "GetClipboardSequenceNumber"),
         (user32, w.HANDLE, "SetClipboardData", w.UINT, w.HANDLE),
         (user32, w.UINT, "RegisterClipboardFormatW", w.LPCWSTR),
         (user32, w.HMENU, "CreatePopupMenu"),

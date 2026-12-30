@@ -50,6 +50,7 @@ def main(s):
     Gio.Settings.new("org.gnome.desktop.wm.preferences").set_string("button-layout", ":minimize,maximize,close")
     Gio.Settings.sync()
     d.install()
+    d.open_up()  # for the choice under Settings, before the settings pictures
     d.allow("")
     d.allow(session.APP_ID)
     scene.make(d.OUT / "scene")
@@ -177,7 +178,11 @@ def main(s):
     time.sleep(1)
     theme("prefer-light")
     hands.click(*home.place("settings"))
-    time.sleep(1)
+    time.sleep(1.5)
+    # The case the switch "Copy every screenshot" is for; with Copy it the switch is greyed out
+    choose = "row = app.window.after_row\nanswer = row.values[row.get_selected()]\nrow.set_selected(row.values.index({!r}))"
+    before = d.inside(choose.format("mark-up"))
+    time.sleep(0.8)
     keep("settings-light", window)
     theme("prefer-dark")
     keep("settings-dark", window)
@@ -185,6 +190,7 @@ def main(s):
     hands.scroll(40)
     time.sleep(0.8)
     keep("recording-options", window)
+    d.inside(choose.format(before))  # what the pictures after these need
 
     # The editor with every kind of mark.
     left, top, width, height = 2310, 1117, 970, 740

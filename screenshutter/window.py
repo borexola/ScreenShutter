@@ -54,6 +54,8 @@ def show_about(parent):
     about.present(parent)
 
 
+COPY_TEXT = "It is on the clipboard at once, ready to paste"
+
 class MainWindow(Adw.ApplicationWindow):
     def __init__(self, application):
         super().__init__(application=application, title="ScreenShutter", default_width=1000, default_height=880,
@@ -312,7 +314,9 @@ class MainWindow(Adw.ApplicationWindow):
         after = Adw.PreferencesGroup(title="After a screenshot")
         self.after_row = self._combo("What to do with it", AFTER, "after")
         self.folder_row = self._folder("Save in", self.app.folder, "folder")
+        self.copy_row = self._switch("Copy every screenshot", COPY_TEXT, "copy_always")
         after.add(self.after_row)
+        after.add(self.copy_row)
         after.add(self.folder_row)
         page.add(after)
 
@@ -352,7 +356,7 @@ class MainWindow(Adw.ApplicationWindow):
         self.updates_row = self._switch("Check for updates", "About once a day it asks GitHub whether a newer version is out. "
                                         "Nothing else is sent", "check_updates")
         self.ties(self.updates_row, "notify::active", lambda *_: not self.filling and self.app.updater.switched())
-        self.switches.append(self.updates_row)
+        self.switches += [self.updates_row, self.copy_row]
         now = Gtk.Button(label="Check now", valign=Gtk.Align.CENTER, action_name="app.update-check")
         self.updates_row.add_suffix(now)
         self.ties(self.updates_row, "notify::active", lambda row, _p: now.set_sensitive(row.get_active()))
@@ -428,6 +432,9 @@ class MainWindow(Adw.ApplicationWindow):
             self.show_area(self.app.areas.find(layout, settings.included(layout))[0])
             for row in self.switches:
                 row.set_active(getattr(settings, row.name))
+            already = settings.after in (options.COPY, options.COPY_SAVE)  # then the switch changes nothing
+            self.copy_row.set_sensitive(not already)
+            self.copy_row.set_subtitle("Already copied by the choice above" if already else COPY_TEXT)
             for row in (self.folder_row, self.video_folder_row):
                 folder, home = str(row.current()), str(Path.home())
                 row.set_subtitle(GLib.markup_escape_text(

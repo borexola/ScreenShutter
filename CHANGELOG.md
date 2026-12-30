@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.1 (2026-12-30)
+
+- Every screenshot is on the clipboard at once, also when it opens in Mark up. *Copy every screenshot* in *Settings* turns that off.
+- *Hide* in Mark up takes that plain copy off the clipboard again, so what you hid cannot be pasted.
+
 ## 1.3.0 (2026-12-29)
 
 - New name: ScreenShutter. On first start it takes over Screenshotter's settings, Print key and start at sign-in, then removes it.

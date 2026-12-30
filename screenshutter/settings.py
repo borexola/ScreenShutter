@@ -33,6 +33,7 @@ def clean(value, longest: int = 4000) -> str:
 class Settings:
     key_action: str = AREA
     after: str = MARK_UP
+    copy_always: bool = True  # every shot on the clipboard at once, also with "Mark up" or "Save" (1.3.1)
     folder: str = ""  # empty: Screenshots in the Pictures folder
     delay: int = 0  # the timer: never saved, and back to 0 when the owner closes the window
     silent: bool = False  # a frame of GNOME's screen sharing instead of its screenshot: no flash and no sound
@@ -56,7 +57,8 @@ class Settings:
                               ("record_countdown", DELAYS)):
             if data.get(name) in allowed and not isinstance(data[name], bool):
                 setattr(new, name, data[name])
-        for name in ("record_computer", "record_microphone", "record_pointer", "silent", "shot_pointer", "check_updates"):
+        for name in ("record_computer", "record_microphone", "record_pointer", "silent", "shot_pointer", "check_updates",
+                     "copy_always"):
             if isinstance(data.get(name), bool):
                 setattr(new, name, data[name])
         new.default_monitor = clean(data.get("default_monitor"))
@@ -68,6 +70,10 @@ class Settings:
                 if isinstance(value, dict) and clean(key):
                     new.monitors[key] = {"included": value.get("included") is not False, "name": clean(value.get("name"))}
         return new
+
+    def copies(self) -> bool:
+        """Whether a shot goes to the clipboard the moment it is taken."""
+        return self.after in (COPY_SAVE, COPY) or self.copy_always
 
     def to_dict(self) -> dict:
         data = asdict(self)

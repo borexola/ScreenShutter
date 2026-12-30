@@ -875,7 +875,7 @@ class AShot(unittest.TestCase):
 
     def test_the_picture_does_not_stay_for_ever(self):
         gone = []
-        fake = SimpleNamespace(keeping=0, last=None, tidy_up=lambda: None, withdraw_notification=gone.append, settings=SimpleNamespace(after="mark-up"),
+        fake = SimpleNamespace(keeping=0, last=None, tidy_up=lambda: None, withdraw_notification=gone.append, settings=options.Settings(after="mark-up"),
                                window_back=lambda: None, _editor=lambda *_a, **_k: None)
         fake._let_go = lambda: app.App._let_go(fake)
         fake._keep = lambda *what: app.App._keep(fake, *what)

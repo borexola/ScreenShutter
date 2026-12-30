@@ -1,6 +1,6 @@
 """ScreenShutter: screenshots that understand more than one monitor."""
 
-VERSION = "1.3.0"
+VERSION = "1.3.1"
 APP_ID = "local.screenshutter.ScreenShutter"
 APP_NAME = "ScreenShutter"
 
